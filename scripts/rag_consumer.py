@@ -32,13 +32,18 @@ def main() -> None:
         msg = json.loads(body)
         data_type = msg.get("type")
         file_path = msg.get("file_path", "")
+        entry_id = msg.get("entry_id", "")
         try:
             if data_type != "repository_files":
                 print(f"跳过非仓库文件类型: {data_type}")
+            elif msg.get("operation") == "delete":
+                client.delete(COLLECTION, filter=f'entry_id == "{entry_id}"')
+                print(f"已删除向量: {file_path or entry_id}")
             else:
                 chunks = chunk_text(msg.get("content", ""))
+                client.delete(COLLECTION, filter=f'entry_id == "{entry_id}"')
                 if not chunks:
-                    print(f"无有效切块，跳过: {file_path}")
+                    print(f"内容已空，清除旧向量: {file_path}")
                 else: # 批量把切块编码成归一化向量。
                     vectors = model.encode(chunks, normalize_embeddings=True)
                     rows = [ # 每块一行，字段与建库脚本的 schema 对齐
@@ -48,11 +53,12 @@ def main() -> None:
                             "repo_name": msg.get("repo_name", ""),
                             "file_path": file_path,
                             "owner_id": str(msg.get("owner_id", "")),
+                            "entry_id": entry_id,
                         }
                         for c, v in zip(chunks, vectors)
                     ]
-                    # 先按 file_path 删除该文件所有旧向量，再插入新向量。
-                    client.delete(COLLECTION, filter=f'repo_name == "{msg.get("repo_name", "")}" and file_path == "{file_path}"')
+                    # 按 entry_id 删该文档旧向量，再插新向量（insert/update 同路）。
+                    # client.delete(COLLECTION, filter=f'entry_id == "{entry_id}"')
                     client.insert(COLLECTION, rows)
                     print(f"已向量化 {len(rows)} 块: {file_path}")
         except Exception as e:

@@ -61,6 +61,7 @@ def main() -> None:
                     "repo_name": doc.get("repo_name", ""),
                     "file_path": doc.get("file_path", ""),
                     "owner_id": str(doc.get("owner_id", "")),
+                    "entry_id": str(doc.get("_id", "")),
                 }
             )
     print(f"切块后样本数: {len(rows)}")
@@ -81,6 +82,8 @@ def main() -> None:
     schema.add_field("repo_name", DataType.VARCHAR, max_length=256)  # 溯源——这话出自哪个仓库哪个文件
     schema.add_field("file_path", DataType.VARCHAR, max_length=1024)
     schema.add_field("owner_id", DataType.VARCHAR, max_length=64)  # 将来如果多用户时，按人过滤（"只搜我的笔记"）
+    schema.add_field("entry_id", DataType.VARCHAR, max_length=64)
+    
 # 对 vector 建索引：度量用余弦相似度，索引类型 FLAT（暴力精确检索，适合小数据，无近似误差）。
     index_params = client.prepare_index_params()
     index_params.add_index(field_name="vector", metric_type="COSINE", index_type="FLAT")
@@ -93,29 +96,33 @@ def main() -> None:
     if CACHE_PATH.exists():
         with open(CACHE_PATH, "rb") as f:
             cached = pickle.load(f)
-# 从embeddings_cache.pkl缓存 rows 重新算指纹（不信任缓存里存的 fingerprint 字段，重新计算校验，更稳健）。
-    cached_fingerprint = None
-    if cached:
-        cached_fingerprint = hashlib.md5(
-            "\n".join(sorted(r["content"] for r in cached["rows"])).encode()
-        ).hexdigest()
-# embeddings_cache.pkl缓存内容指纹 == 当前 Mongo 内容指纹 → 内容没变。
-    if cached_fingerprint == fingerprint:
-        rows = cached["rows"]
-        print(f"命中向量缓存，跳过编码: {CACHE_PATH}")
-    else: # 缓存未命中或内容变了，需要重新编码。
+# 向量缓存复用
+    vector_map = {}
+    if cached:    # 没有 vector 字段的话，跳过它们，避免 KeyError
+        vector_map = {r["content"]: r["vector"] for r in cached["rows"] if "vector" in r}
+      # 找出没算过向量的 chunk
+    missing = [r for r in rows if r["content"] not in vector_map]
+    # 只对 missing 的做模型编码
+    if missing:
         vectors = model.encode(
-            [r["content"] for r in rows],
+            [r["content"] for r in missing],
             batch_size=32,
-            normalize_embeddings=True, # 归一化向量（模长=1），配合 COSINE 度量。
+            normalize_embeddings=True,
             show_progress_bar=True,
-        ) 
-        for row, vec in zip(rows, vectors):
+        )
+        for row, vec in zip(missing, vectors):
             row["vector"] = vec.tolist()
-        with open(CACHE_PATH, "wb") as f:
-            pickle.dump({"fingerprint": fingerprint, "rows": rows}, f)
-        print(f"向量已落盘缓存: {CACHE_PATH}")
-# 批量入库
+    #把缓存命中的向量回填    
+    for row in rows:
+        if "vector" not in row:
+            row["vector"] = vector_map[row["content"]]
+    print(f"复用缓存 {len(rows) - len(missing)} 块，新算 {len(missing)} 块")
+
+    with open(CACHE_PATH, "wb") as f:
+        pickle.dump({"fingerprint": fingerprint, "rows": rows}, f)
+    print(f"向量缓存已更新: {CACHE_PATH}")
+
+# 批量入向量库
     for i in range(0, len(rows), 1000):
         client.insert(COLLECTION, rows[i : i + 1000])
     print(f"入库完成: {len(rows)} 条向量 -> {settings.MILVUS_LITE_PATH}")
