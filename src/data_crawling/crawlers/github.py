@@ -73,6 +73,7 @@ class GithubCrawler(BaseCrawler):
                     else:
                         with open(full_path, "r", errors="ignore") as f:
                             text = f.read()
+                    # 管"老文件改内容"
                     # find 从 Mongo 查出老文档，from_mongo 把它还原成对象——带着原来的 id（那个 UUID）。这个 id 就是老文档在库里的身份证号。
                     existing = self.model.find(repo_link=link, file_path=file_path)
                     if existing:
@@ -82,7 +83,7 @@ class GithubCrawler(BaseCrawler):
                         existing.update()
                         updated += 1
                         continue
-
+                    # 管"新文件"：老仓库加的 / 新仓库的
                     docs.append(
                         self.model(
                             repo_name=repo_name,

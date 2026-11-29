@@ -91,7 +91,7 @@ def main() -> None:
     print("Milvus 集合就绪")
 # 加载嵌入模型
     model = SentenceTransformer(settings.EMBEDDING_MODEL_ID, device=settings.EMBEDDING_MODEL_DEVICE)
-# embeddings_cache.pkl缓存文件存在则二进制读取并反序列化到 cached（结构应为 {"fingerprint":..., "rows":[...]}）。
+# embeddings_cache.pkl缓存文件存在则二进制读取并反序列化到 cached。
     cached = None
     if CACHE_PATH.exists():
         with open(CACHE_PATH, "rb") as f:
@@ -100,7 +100,7 @@ def main() -> None:
     vector_map = {}
     if cached:    # 没有 vector 字段的话，跳过它们，避免 KeyError
         vector_map = {r["content"]: r["vector"] for r in cached["rows"] if "vector" in r}
-      # 找出没算过向量的 chunk
+      # 找出没算过向量的 chunk（Python"列表装引用"）
     missing = [r for r in rows if r["content"] not in vector_map]
     # 只对 missing 的做模型编码
     if missing:
@@ -110,14 +110,15 @@ def main() -> None:
             normalize_embeddings=True,
             show_progress_bar=True,
         )
+        # 把算好的向量，按顺序发回给对应的 chunk。missing 里的行多了 vector 键值
         for row, vec in zip(missing, vectors):
             row["vector"] = vec.tolist()
-    #把缓存命中的向量回填    
+    #把缓存命中的向量回填，入向量库要求每行都有向量   
     for row in rows:
         if "vector" not in row:
             row["vector"] = vector_map[row["content"]]
     print(f"复用缓存 {len(rows) - len(missing)} 块，新算 {len(missing)} 块")
-
+# 把这次的完整成果存回缓存
     with open(CACHE_PATH, "wb") as f:
         pickle.dump({"fingerprint": fingerprint, "rows": rows}, f)
     print(f"向量缓存已更新: {CACHE_PATH}")
