@@ -1,4 +1,17 @@
-# 极简 Milvus 检索器
+# 极简 Milvus 检索器，用于测试
+# 测试语句如下：
+# uv run --no-sync --group rag python - <<'EOF'
+# from langchain_openai import ChatOpenAI
+# from core.config import settings
+#m = ChatOpenAI(
+#    model=settings.OPENAI_MODEL_ID,
+#    api_key=settings.OPENAI_API_KEY,
+#    base_url=settings.OPENAI_BASE_URL,
+#    temperature=0,
+#)
+#print(m.invoke("用一句话回答：你好，你是谁？").content)
+#EOF
+
 from pymilvus import MilvusClient
 from sentence_transformers import SentenceTransformer
 

@@ -31,6 +31,8 @@ class AppSettings(BaseSettings):
     # OpenAI config
     OPENAI_MODEL_ID: str = "qwen3.8-flash"
     OPENAI_API_KEY: str | None = None
+    OPENAI_BASE_URL: str | None = None
+    OPENAI_BASE_URL: str = "https://maas.qianwenaiapi.com/compatible-mode/v1"
 
     # CometML config
     COMET_API_KEY: str | None = None
