@@ -1,6 +1,6 @@
 import concurrent.futures
 
-import opik
+import opik # Opik 是一个开源的 LLM 可观测性与评估平台
 from config import settings
 from qdrant_client import models
 from sentence_transformers.SentenceTransformer import SentenceTransformer
