@@ -1,5 +1,5 @@
 import opik
-from config import settings
+from core.config import settings
 from langchain_openai import ChatOpenAI
 from opik.integrations.langchain import OpikTracer
 
