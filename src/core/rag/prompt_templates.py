@@ -1,6 +1,13 @@
-from abc import ABC, abstractmethod
+# 提示词模板的抽象基类体系
+# 用面向对象的方式把 RAG 链路里几个不同环节的 prompt 封装成可复用、
+# 可扩展的类。核心是三个模板类，分别对应 RAG 的三个关键步骤。
+# 1. QueryExpansionTemplate — 查询扩展
+# 2. SelfQueryTemplate — 自查询/实体抽取
+# 3. RerankingTemplate — 重排序
 
-from langchain.prompts import PromptTemplate
+from abc import ABC, abstractmethod
+# from langchain.prompts import PromptTemplate
+from langchain_core.prompts import PromptTemplate
 from pydantic import BaseModel
 
 

@@ -1,5 +1,7 @@
+# 从问题里抽出"作者是谁"，转成 owner_id，供向量搜索做过滤（"只搜某人的笔记"）。
+
 import opik
-from config import settings
+from core.config import settings
 from langchain_openai import ChatOpenAI
 from opik.integrations.langchain import OpikTracer
 
@@ -15,11 +17,12 @@ class SelfQuery:
     opik_tracer = OpikTracer(tags=["SelfQuery"])
 
     @staticmethod
-    @opik.track(name="SelQuery.generate_response")
+    @opik.track(name="SelfQuery.generate_response")
     def generate_response(query: str) -> str | None:
         prompt = SelfQueryTemplate().create_template()
         model = ChatOpenAI(
             model=settings.OPENAI_MODEL_ID,
+            base_url=settings.OPENAI_BASE_URL,
             api_key=settings.OPENAI_API_KEY,
             temperature=0,
         )
