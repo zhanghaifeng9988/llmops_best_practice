@@ -45,18 +45,18 @@ Milvus Lite 单进程锁：同一时刻只一个进程开库 → build/搜索/�
 模型：bge-base-zh-v1.5，768 维，512 token 上限 → 切块 400 字符防截断
 
 ## 四、操作命令速查
-# 基础设施
+### 基础设施
 docker compose up -d mongo1 mongo2 mongo3 mq data_cdc
 grep mongo1 /etc/hosts   # 映射：127.0.0.1 mongo1 mongo2 mongo3 mq
 
-# 全量重建（先停消费者）
+### 全量重建（先停消费者）
 HF_ENDPOINT=https://hf-mirror.com PYTHONPATH=src uv run --group rag python scripts/build_vector_index.py
 
-# 增量消费（常驻）
+### 增量消费（常驻）
 HF_HUB_OFFLINE=1 PYTHONPATH=src uv run --no-sync --group rag python scripts/rag_consumer.py
 
 
-# 触发增量：重爬目标仓库（新仓库、老仓库加文件、老文件改内容，都靠它）
+### 触发增量：重爬目标仓库（新仓库、老仓库加文件、老文件改内容，都靠它）
 PYTHONPATH=src:src/data_crawling uv run --no-sync python src/data_crawling/main.py
 
 想爬别的仓库，三选一：
@@ -65,10 +65,10 @@ make local-ingest-data（批量爬 links.txt 里全部）
 ingest_local_repo.py <本地路径>（大仓库免网络）
 
 
-# CDC 改代码后必须重建容器
+### CDC 改代码后必须重建容器
 docker compose build data_cdc && docker compose up -d data_cdc
 
-# 验货搜索（先停消费者释放锁）
+### 验货:尝试向量库内搜索问题（先停消费者释放锁）
 HF_HUB_OFFLINE=1 PYTHONPATH=src uv run --no-sync --group rag python - <<'EOF'
 from pymilvus import MilvusClient
 from sentence_transformers import SentenceTransformer
@@ -83,3 +83,19 @@ for h in c.search("embedded_repository_files", data=[v], limit=3,
 EOF
 
 
+## 五、特征管线（Feature Streaming，替 Bytewax）
+两个自写脚本，先批后增量：
+- scripts/build_vector_index.py — 全量重建：Mongo 读文档 → 切块(400字/50重叠) → 逐块缓存向量 → Milvus 建表(FLAT+COSINE)入库。幂等，先 drop 再建。
+
+- scripts/rag_consumer.py — 增量消费：MQ 消息 → 切块 → encode → 按 entry_id 删旧插新（insert/update 同路），delete 只删不插。常驻。
+
+
+## 六、高级 RAG（src/core/rag/）
+LLM：千问 Token Plan（OpenAI 兼容端点，config.OPENAI_BASE_URL）。
+- milvus_retriever.py — 检索总指挥：self_query 抽作者 → 扩写 → 多路向量搜索 → 按主键去重 → 精排，返回「内容+出处」。
+- query_expanison.py — 问题扩写成 N 个（中文输出，喂中文 embedding）。
+- self_query.py — 从问题抽作者名 → owner_id，供过滤。
+- reranking.py — LLM 按相关性精排，留 top-k。
+- generation.py — 拼 prompt → LLM 生成答案，带 [来源N] 引用溯源。
+- prompt_templates.py — 上述组件的中文提示词模板。
+五步闭环：①扩写 ②向量搜索 ③精排 ④生成 ⑤溯源。
