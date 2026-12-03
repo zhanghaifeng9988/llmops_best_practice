@@ -99,3 +99,6 @@ LLM：千问 Token Plan（OpenAI 兼容端点，config.OPENAI_BASE_URL）。
 - generation.py — 拼 prompt → LLM 生成答案，带 [来源N] 引用溯源。
 - prompt_templates.py — 上述组件的中文提示词模板。
 五步闭环：①扩写 ②向量搜索 ③精排 ④生成 ⑤溯源。
+
+
+
