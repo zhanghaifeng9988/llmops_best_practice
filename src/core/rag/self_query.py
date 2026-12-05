@@ -1,9 +1,9 @@
 # 从问题里抽出"作者是谁"，转成 owner_id，供向量搜索做过滤（"只搜某人的笔记"）。
 
-import opik
 from core.config import settings
 from langchain_openai import ChatOpenAI
-from opik.integrations.langchain import OpikTracer
+# CallbackHandler充当 Langfuse 与 LangChain 之间的“监听器/翻译器”，把 LangChain 内部执行步骤自动记录并上报到 Langfuse。
+from langfuse.langchain import CallbackHandler
 
 import core.logger_utils as logger_utils
 from core import lib
@@ -14,10 +14,7 @@ logger = logger_utils.get_logger(__name__)
 
 
 class SelfQuery:
-    opik_tracer = OpikTracer(tags=["SelfQuery"])
-
     @staticmethod
-    @opik.track(name="SelfQuery.generate_response")
     def generate_response(query: str) -> str | None:
         prompt = SelfQueryTemplate().create_template()
         model = ChatOpenAI(
@@ -27,7 +24,7 @@ class SelfQuery:
             temperature=0,
         )
         chain = prompt | model
-        chain = chain.with_config({"callbacks": [SelfQuery.opik_tracer]})
+        chain = chain.with_config({"callbacks": [CallbackHandler()]})
 
         response = chain.invoke({"question": query})
         response = response.content

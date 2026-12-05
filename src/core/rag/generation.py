@@ -2,12 +2,13 @@
 # 把前面检索、重排后的 passages 拼成上下文，
 # 连同用户问题一起塞进 prompt，调用 LLM 生成最终回答。
 from langchain_openai import ChatOpenAI
-
+from langfuse import observe
 from core.config import settings
 
 
 class Generation:
     @staticmethod
+    @observe(name="generation", as_type="generation")
     def generate_response(query: str, passages: list[dict]) -> str:
         context = "\n\n".join(
             f"[来源{i + 1}: {p['repo_name']}/{p['file_path']}]\n{p['content']}"

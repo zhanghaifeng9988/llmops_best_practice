@@ -34,10 +34,11 @@ class AppSettings(BaseSettings):
     OPENAI_BASE_URL: str | None = None
     OPENAI_BASE_URL: str = "https://maas.qianwenaiapi.com/compatible-mode/v1"
 
-    # CometML config
-    COMET_API_KEY: str | None = None
-    COMET_WORKSPACE: str | None = None
-    COMET_PROJECT: str = "llm-twin"
+
+    # Langfuse config（LLM 可观测性：追踪+评估）
+    LANGFUSE_PUBLIC_KEY: str | None = None
+    LANGFUSE_SECRET_KEY: str | None = None
+    LANGFUSE_HOST: str = "https://jp.cloud.langfuse.com"
 
     # AWS Authentication
     AWS_REGION: str = " "

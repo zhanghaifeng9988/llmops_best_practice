@@ -6,27 +6,42 @@
 #for h in r.search("怎么防止爬虫抓回垃圾数据", k=3):
 #    print(f"{h['distance']:.3f} | {h['entity']['file_path']}")
 #EOF
+import asyncio
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from pymilvus import MilvusClient
 from sentence_transformers import SentenceTransformer
-
+from langfuse import observe
 from core.config import settings
 from core.rag.query_expansion import QueryExpansion
 from core.rag.reranking import Reranker
 from core.rag.self_query import SelfQuery
 
+logger = logging.getLogger(__name__)
 COLLECTION = "embedded_repository_files"
 
+# 全局线程池：跑所有同步阻塞操作（encode、milvus search、同步 LLM 调用）
+# max_workers 不要太大，避免 embedding 模型和 Milvus 连接被打爆
+executor = ThreadPoolExecutor(max_workers=8)
 
 class MilvusRetriever:
     def __init__(self) -> None:
+      # 模型只加载一次，不要每次检索重新加载
         self._model = SentenceTransformer(
             settings.EMBEDDING_MODEL_ID, device=settings.EMBEDDING_MODEL_DEVICE
         )
         self._client = MilvusClient(settings.MILVUS_LITE_PATH)
         self._client.load_collection(COLLECTION)
+
+    # ================= 底层检索（同步，扔线程池里跑） ================
+    def _encode(self, text: str) -> list[float]:
+        """向量化（CPU/GPU 密集，必须放线程池，否则会卡死事件循环）"""
+        return self._model.encode(
+            text, normalize_embeddings=True, batch_size=16
+        ).tolist()
 # normalize_embeddings=True 的意思是：把编码出来的向量做 L2 归一化，使其长度为 1（单位向量）。
     def search(self, query: str, k: int = 5, owner_id: str | None = None) -> list:
-        query_vector = self._model.encode(query, normalize_embeddings=True).tolist()
+        query_vector = self._encode(query)
         query_filter = f'owner_id == "{owner_id}"' if owner_id else ""
         hits = self._client.search(
             COLLECTION,
@@ -36,26 +51,92 @@ class MilvusRetriever:
             output_fields=["repo_name", "file_path", "content", "owner_id"],
         )
         return hits[0]
+# ================= 对外接口（异步，供 FastAPI / LangChain 调用） =================
+    @observe(name="retrieve_top_k")
+    async def retrieve_top_k(self, query: str, k: int = 5, expand_to: int = 3, owner_id: str | None = None) -> list[dict]:
+        # "获得当前这个正在运行的事件循环的引用，用它来派活"，只能在 async 函数里用
+        loop = asyncio.get_running_loop() 
 
-    def retrieve_top_k(self, query: str, k: int = 5, expand_to: int = 3, owner_id: str | None = None) -> list[dict]:
-        if owner_id is None:
-            owner_id = SelfQuery.generate_response(query)
-        queries = QueryExpansion.generate_response(query, to_expand_to_n=expand_to)
-        merged = {}
-        for q in queries:
-            for hit in self.search(q, k=k, owner_id=owner_id):
-                merged[hit["id"]] = hit#合并去重
-        # 从合并后的 hit 里取出 entity.content，组成 passages 列表。
-        meta = {h["entity"]["content"].strip(): h["entity"] for h in merged.values()}
-        ranked = Reranker.generate_response(query, list(meta.keys()), keep_top_k=k)
-        results = []
+        # ===== ①② SelfQuery 和 QueryExpansion 并行 =====
+        tasks = []
+        if owner_id is None: # 事件循环把阻塞任务扔给 executor 的线程去跑
+            tasks.append(loop.run_in_executor(executor, SelfQuery.generate_response, query))
+        else:
+            tasks.append(asyncio.sleep(0, result=owner_id))  # 已有 owner_id，不占 LLM 调用
+
+        tasks.append(
+            loop.run_in_executor(
+                executor, QueryExpansion.generate_response, query, expand_to
+            )
+        )
+
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        # 异常处理：某一步失败不能拖死整体
+        if isinstance(results[0], Exception):
+            if owner_id is None:
+                logger.warning(f"SelfQuery 失败，放弃 owner 过滤: {results[0]}")
+                owner_id_final = None
+            else:
+                owner_id_final = owner_id
+        else:
+            owner_id_final = results[0]
+
+        if isinstance(results[1], Exception):
+            logger.warning(f"QueryExpansion 失败，只用原始 query: {results[1]}")
+            queries = [query]
+        else:
+            queries = results[1]
+
+        # ===== ③ 所有改写 query 的 encode+search 并行 =====
+        search_tasks = [
+            loop.run_in_executor(executor, self.search, q, k, owner_id_final)
+            for q in queries
+        ]
+        hit_lists = await asyncio.gather(*search_tasks, return_exceptions=True)
+
+        merged: dict = {}
+        for hits in hit_lists:
+            if isinstance(hits, Exception):
+                logger.warning(f"单路检索失败，跳过: {hits}")
+                continue
+            for hit in hits:
+                merged[hit["id"]] = hit
+
+        if not merged:
+            return []
+
+        # ===== ④ Reranker（同步 LLM 调用，扔线程池） =====
+        meta = {
+            h["entity"]["content"].strip(): h["entity"] for h in merged.values()
+        }
+        try:
+            ranked = await loop.run_in_executor(
+                executor, Reranker.generate_response, query, list(meta.keys()), k
+            )
+        except Exception as e:
+            logger.warning(f"Reranker 失败，退化为按检索分数排序: {e}")
+            ranked = list(meta.keys())[:k]
+
+        results_out = []
         for p in ranked:
             entity = meta.get(p.strip())
             if entity:
-                results.append(
-                    {"content": entity["content"], "repo_name": entity["repo_name"], "file_path": entity["file_path"]}
+                results_out.append(
+                    {
+                        "content": entity["content"],
+                        "repo_name": entity["repo_name"],
+                        "file_path": entity["file_path"],
+                    }
                 )
-        return results
+        return results_out
+
+    def close(self) -> None:
+        """关闭时释放连接（可选）"""
+        try:
+            self._client.close()
+        except Exception:
+            pass
 
 #按执行顺序：
 #
