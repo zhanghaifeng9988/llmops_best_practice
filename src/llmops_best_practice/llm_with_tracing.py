@@ -29,8 +29,8 @@ MODEL = "qwen3.8-flash"
 # 目前API ,是千问包月Token Plan，不按单次扣费，所以这里设成 0，防止 Langfuse 后台计算出虚假的巨额花费。
 #COST_PER_INPUT_TOKEN  = 3.00 / 1_000_000
 #COST_PER_OUTPUT_TOKEN = 15.00 / 1_000_000
-COST_PER_INPUT_TOKEN  = 0
-COST_PER_OUTPUT_TOKEN = 0
+COST_PER_INPUT_TOKEN  = 0.8 / 7.2 / 1_000_000
+COST_PER_OUTPUT_TOKEN = 2.7 / 7.2 / 1_000_000
 
 # 三个参数：用户的提问（user_message）、会话 ID（session_id，默认叫 default-session）和用户 ID（user_id，默认叫 anonymous）。
 # 函数最终会返回一段字符串（AI 的回答）。
@@ -140,8 +140,7 @@ def call_llm_with_tracing(
 if __name__ == "__main__":
     # Simulate two turns of a customer support conversation
     test_messages = [
-        "AI时代下的智能组织，是如何定义的？",
-        "未来让机器人替代低级体力劳动，肯定是趋势？"
+        "一句话介绍你自己，不要废话多"
     ]
 
     session = "demo-session-001"

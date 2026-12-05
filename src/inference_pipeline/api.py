@@ -1,29 +1,43 @@
 from contextlib import asynccontextmanager
 import logging
-
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    handlers=[logging.StreamHandler()]
+)
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from core.rag.generation import Generation
 from core.rag.milvus_retriever import MilvusRetriever
+from core.observability import init_tracing
 
 logger = logging.getLogger(__name__)
-
 retriever: MilvusRetriever | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global retriever
+    # ===== 启动阶段：服务接收请求前执行 =====
+    init_tracing()
+    # retriever = MilvusRetriever()
     try:
-        retriever = MilvusRetriever()
+        retriever = MilvusRetriever() # 启动时加载 embedding 模型，避免首个请求才加载
+        logger.info("MilvusRetriever 初始化成功")
     except Exception:
         logger.exception("MilvusRetriever 初始化失败")
         raise
+    yield 
+    # ===== 停止阶段：服务停止时执行 =====
     try:
-        yield # ASGI 服务器（比如 uvicorn）启动时，会调用 lifespan 这个上下文管理器，执行到 yield 暂停。此时 FastAPI 开始接收请求。
-    finally: # 当 uvicorn 收到关闭信号（Ctrl+C、SIGTERM、容器被停止、进程退出）,跑 finally 里的清理代码。
+        retriever.close()
+        logger.info("retriever 关闭成功")
+    except Exception:
+        logger.exception("retriever 关闭失败")
+    finally:
         retriever = None
+    logger.info("服务已关闭，资源已清理")
 
 
 app = FastAPI(title="LLM Twin RAG", lifespan=lifespan)
@@ -45,12 +59,11 @@ def health():
 
 
 @app.post("/query", response_model=QueryResponse)
-def query(req: QueryRequest):
+async def query(req: QueryRequest):
     if retriever is None:
         raise HTTPException(status_code=503, detail="检索器尚未初始化")
-
     try:
-        passages = retriever.retrieve_top_k(req.question, k=req.k)
+        passages = await retriever.retrieve_top_k(req.question, k=req.k)
     except Exception as e:
         logger.exception("检索失败: query=%r", req.question)
         raise HTTPException(status_code=502, detail="检索服务调用失败") from e
