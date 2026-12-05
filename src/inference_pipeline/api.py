@@ -1,10 +1,5 @@
 from contextlib import asynccontextmanager
 import logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s",
-    handlers=[logging.StreamHandler()]
-)
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
@@ -12,6 +7,11 @@ from core.rag.generation import Generation
 from core.rag.milvus_retriever import MilvusRetriever
 from core.observability import init_tracing
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    handlers=[logging.StreamHandler()]
+)
 logger = logging.getLogger(__name__)
 retriever: MilvusRetriever | None = None
 
