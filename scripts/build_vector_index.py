@@ -7,7 +7,7 @@ import hashlib
 import pickle
 from pathlib import Path
 # Milvus 向量数据库的 Python SDK。MilvusClient：新版统一客户端，支持 Milvus Lite（本地文件模式）。
-from pymilvus import DataType, MilvusClient
+from pymilvus import DataType,Function, FunctionType, MilvusClient
 # 加载本地/远程嵌入模型，把文本编码成向量。
 from sentence_transformers import SentenceTransformer
 
@@ -78,15 +78,25 @@ def main() -> None:
     schema = client.create_schema(auto_id=True)
     schema.add_field("id", DataType.INT64, is_primary=True)
     schema.add_field("vector", DataType.FLOAT_VECTOR, dim=settings.EMBEDDING_SIZE) #  vector 负责"按意思找"
-    schema.add_field("content", DataType.VARCHAR, max_length=65535)
+    schema.add_field("content", DataType.VARCHAR, max_length=65535,
+                     enable_analyzer=True, analyzer_params={"tokenizer": "jieba"})
     schema.add_field("repo_name", DataType.VARCHAR, max_length=256)  # 溯源——这话出自哪个仓库哪个文件
     schema.add_field("file_path", DataType.VARCHAR, max_length=1024)
     schema.add_field("owner_id", DataType.VARCHAR, max_length=64)  # 将来如果多用户时，按人过滤（"只搜我的笔记"）
     schema.add_field("entry_id", DataType.VARCHAR, max_length=64)
-    
+    schema.add_field("sparse", DataType.SPARSE_FLOAT_VECTOR)  # BM25 关键字检索用，由 content 自动生成
+    schema.add_function(Function( # BM25 关键字检索用，由 content 自动生成
+        name="bm25",
+        function_type=FunctionType.BM25,
+        input_field_names=["content"],
+        output_field_names=["sparse"]
+    ))
+
 # 对 vector 建索引：度量用余弦相似度，索引类型 FLAT（暴力精确检索，适合小数据，无近似误差）。
     index_params = client.prepare_index_params()
     index_params.add_index(field_name="vector", metric_type="COSINE", index_type="FLAT")
+    # 对 sparse 建索引：度量用 BM25，索引类型 SPARSE_INVERTED_INDEX
+    index_params.add_index(field_name="sparse", index_type="SPARSE_INVERTED_INDEX", metric_type="BM25")
     client.create_collection(COLLECTION, schema=schema, index_params=index_params)
     print("Milvus 集合就绪")
 # 加载嵌入模型

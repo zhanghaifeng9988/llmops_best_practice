@@ -8,10 +8,12 @@ from aws_lambda_powertools import Logger
 from core.db.documents import RepositoryFileDocument
 
 from crawlers.base import BaseCrawler
+from crawlers.parsers import clean_text, extract_text
 
 logger = Logger(service="llmops-best-practice/crawler")
 
 MAX_FILE_BYTES = 200_000
+MAX_TEXT_CHARS = 200_000
 
 class GithubCrawler(BaseCrawler):
     model = RepositoryFileDocument
@@ -21,10 +23,10 @@ class GithubCrawler(BaseCrawler):
         self._ignore = ignore
         self._ignore_dirs = (".git", "node_modules", "__pycache__", ".venv")
         self._binary_suffixes = (
-            ".jpg", ".jpeg", ".gif", ".pdf", ".doc", ".docx", ".xls", ".xlsx",
+            ".jpg", ".jpeg", ".gif", ".doc", ".xls", ".xlsx",
             ".ppt", ".pptx", ".zip", ".gz", ".tar", ".node", ".dwg", ".h5",
             ".bin", ".exe", ".dll", ".so", ".woff", ".woff2", ".ttf", ".ico",
-            ".mp3", ".mp4",
+            ".mp3", ".mp4",".html", ".htm"
         )
 
     def extract(self, link: str, **kwargs) -> None:
@@ -56,12 +58,12 @@ class GithubCrawler(BaseCrawler):
                         continue
                     file_path = os.path.join(dir, file)
                     full_path = os.path.join(root, file)
+                    lower = file.lower()
 
-                    if os.path.getsize(full_path) > MAX_FILE_BYTES:
-                        logger.warning(f"Skipping oversized file: {file_path}")
-                        continue
-
-                    if file.endswith(".ipynb"):
+                    if lower.endswith(".ipynb"):
+                        if os.path.getsize(full_path) > MAX_FILE_BYTES:
+                            logger.warning(f"Skipping oversized file: {file_path}")
+                            continue
                         with open(full_path, "r", errors="ignore") as f:
                             nb = json.load(f)
                         cells = []
@@ -69,10 +71,24 @@ class GithubCrawler(BaseCrawler):
                             src = "".join(cell.get("source", []))
                             if src.strip():
                                 cells.append(f"[{cell.get('cell_type')}]\n{src}")
-                        text = "\n\n".join(cells)
+                        text = clean_text("\n\n".join(cells))
+                    elif lower.endswith((".docx", ".pdf")):
+                        try:
+                            text = extract_text(full_path)
+                        except Exception as e:
+                            logger.warning(f"文档解析失败，跳过: {file_path} ({e})")
+                            continue
+                        if len(text) > MAX_TEXT_CHARS:
+                            logger.warning(f"Truncating long document: {file_path}")
+                            text = text[:MAX_TEXT_CHARS]
                     else:
-                        with open(full_path, "r", errors="ignore") as f:
-                            text = f.read()
+                        if os.path.getsize(full_path) > MAX_FILE_BYTES:
+                            logger.warning(f"Skipping oversized file: {file_path}")
+                            continue
+                        text = extract_text(full_path)
+
+                    if not text.strip():
+                        continue
                     # 管"老文件改内容"
                     # find 从 Mongo 查出老文档，from_mongo 把它还原成对象——带着原来的 id（那个 UUID）。这个 id 就是老文档在库里的身份证号。
                     existing = self.model.find(repo_link=link, file_path=file_path)
