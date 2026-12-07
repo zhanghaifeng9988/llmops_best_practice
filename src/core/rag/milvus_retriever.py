@@ -57,7 +57,7 @@ class MilvusRetriever:
         # "获得当前这个正在运行的事件循环的引用，用它来派活"，只能在 async 函数里用
         loop = asyncio.get_running_loop() 
 
-        # ===== ①② SelfQuery 和 QueryExpansion 并行 =====
+        # =====  SelfQuery 和 QueryExpansion 并行 =====
         tasks = []
         if owner_id is None: # 事件循环把阻塞任务扔给 executor 的线程去跑
             tasks.append(loop.run_in_executor(executor, SelfQuery.generate_response, query))
@@ -88,7 +88,7 @@ class MilvusRetriever:
         else:
             queries = results[1]
 
-        # ===== ③ 所有改写 query 的 encode+search 并行 =====
+        # =====  所有改写 query 的 encode+search 并行 =====
         search_tasks = [
             loop.run_in_executor(executor, self.search, q, k, owner_id_final)
             for q in queries

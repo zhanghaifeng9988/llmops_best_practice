@@ -21,13 +21,6 @@ class AppSettings(BaseSettings):
     RABBITMQ_PORT: int = 5673
     RABBITMQ_QUEUE_NAME: str = "default"
 
-    # QdrantDB config
-    QDRANT_CLOUD_URL: str = "str"
-    QDRANT_DATABASE_HOST: str = "qdrant"
-    QDRANT_DATABASE_PORT: int = 6333
-    USE_QDRANT_CLOUD: bool = False
-    QDRANT_APIKEY: str | None = None
-
     # OpenAI config
     OPENAI_MODEL_ID: str = "qwen3.8-flash"
     OPENAI_API_KEY: str | None = None

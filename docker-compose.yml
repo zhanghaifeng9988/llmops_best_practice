@@ -63,20 +63,6 @@ services:
       interval: 10s
       start_period: 40s
     restart: always
-
-  qdrant:
-    image: qdrant/qdrant:latest
-    container_name: llm-twin-qdrant
-    restart: unless-stopped
-    ports:
-      - "6333:6333"
-      - "6334:6334"
-    expose: # expose 只是"声明给同一 compose 网络里的其他容器看"，不开放到宿主机。
-      - "6333"
-      - "6334"
-      - "6335"
-    volumes:
-      - qdrant-data:/qdrant_data
     
 
   data-crawlers:
