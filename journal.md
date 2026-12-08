@@ -92,7 +92,7 @@ EOF
 
 ## 六、高级 RAG（src/core/rag/）
 LLM：千问 Token Plan（OpenAI 兼容端点，config.OPENAI_BASE_URL）。
-- milvus_retriever.py — 检索总指挥：self_query 抽作者 → 扩写 → 多路向量搜索 → 按主键去重 → 精排，返回「内容+出处」。
+- milvus_retriever.py — 检索总指挥：self_query 抽作者 → 扩写 → 多路向量搜索（BM25+语义） → 按主键去重 → 精排，返回「内容+出处」。
 - query_expanison.py — 问题扩写成 N 个（中文输出，喂中文 embedding）。
 - self_query.py — 从问题抽作者名 → owner_id，供过滤。
 - reranking.py — LLM 按相关性精排，留 top-k。
@@ -100,5 +100,41 @@ LLM：千问 Token Plan（OpenAI 兼容端点，config.OPENAI_BASE_URL）。
 - prompt_templates.py — 上述组件的中文提示词模板。
 五步闭环：①扩写 ②向量搜索 ③精排 ④生成 ⑤溯源。
 
+
+## 七、评估与可观测性
+1、Langfuse 初始化
+src/core/observability.py 负责 Langfuse 客户端初始化，供评估脚本和业务代码共用：
+
+从 settings 读取 LANGFUSE_PUBLIC_KEY、LANGFUSE_SECRET_KEY、LANGFUSE_HOST，显式构造 Langfuse 单例，避免 .env 未进入 os.environ 导致 @observe 拿不到客户端的问题。
+
+init_tracing() 幂等：用 _initialized 标志位控制，重复调用不会重建客户端。两个 key 任一缺失时直接跳过初始化，不抛异常。
+
+2、评估脚本
+scripts/evaluate_rag.py 是当前唯一的评估入口，采用 LLM-as-Judge 方式打分，核心结构如下：
+
+评估集：EVAL_QUESTIONS 中硬编码了 4 个问题，覆盖事实查询、操作流程、以及一个明显超出知识库范围的问题（“2026年诺贝尔物理学奖得主是谁?”），用于检验模型是否会因检索不到资料而编造答案。
+
+两个指标：
+
+|指标	|裁判问题	|防御目标|
+|-----|----|-----|
+|faithfulness（忠实度）|	答案是否完全基于检索到的 context，有无编造	| 幻觉 |
+|relevance（相关性）|	答案是否切题回答了原始问题	| 答非所问 |
+两个指标各自使用独立的中文 prompt，要求裁判模型只输出一个 0–1 的小数。judge() 函数通过 ||ChatOpenAI 调用裁判模型，temperature=0，解析失败时返回 0.0。
+
+执行流程：对每个问题，先 retriever.retrieve_top_k(q, k=3) 取回 3 个片段，再 Generation.generate_response() 生成答案，然后把 context 与 answer 送入两个裁判 prompt 打分。
+
+Langfuse 记录：每个问题创建一个名为 rag-eval 的 span（as_type="span"），在该 span 上：
+
+lf.score_current_span(name="faithfulness", value=..., data_type="NUMERIC")
+
+lf.score_current_span(name="relevance", value=..., data_type="NUMERIC")
+
+span.update(input=q, output=answer)
+
+跑完后 lf.flush() 确保数据上报。终端同时打印每个问题的忠实度、相关性和完整答案。
+
+3、当前覆盖范围
+按代码实际内容，评估侧覆盖了生成质量的两个维度（忠实度、相关性），通过 Langfuse 留存每个问题的打分与输入输出。监控侧目前体现为 Langfuse tracing 基础设施的初始化，代码中未见 MQ 积压、CDC 延迟、孤儿向量对账等管线层面的监控实现。
 
 

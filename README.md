@@ -52,14 +52,23 @@
 
 ## 目录结构
 llmops_best_practice/
+
 ├── scripts/
+
 │ └── build_vector_index.py # 索引构建：切块、嵌入、BM25、写入 Milvus
+
 ├── src/
+
 │ ├── core/ # config / errors / logger_utils / mq 等基础模块
+
 │ └── ... # 检索、服务、消费者等业务模块
+
 ├── evaluate_rag.py # RAG 评估脚本（LLM-as-judge + Langfuse）
+
 ├── journal.md # 开发日志与架构决策记录
+
 ├── README.md
+
 └── ... # Docker / CI 等工程配置
 
 ## 快速开始
@@ -77,6 +86,7 @@ llmops_best_practice/
 
 | 配置项 | 说明 |
 |---|---|
+|本地及远程仓库数据采集| 包括作者个人的开源项目代码，学习资料等|
 | MongoDB 连接 | 文档源与 oplog 监听 |
 | RabbitMQ 连接 | CDC 消息队列 |
 | Milvus 连接 | 向量库地址与集合名 |
@@ -86,17 +96,48 @@ llmops_best_practice/
 
 > 具体环境变量名与默认值请以 `src/core/config.py` 为准。
 
-### 3. mongo中全量数据，构建向量库
-
-python scripts/build_vector_index.py
-
-该脚本会完成：文档读取 → 切块 → MD5 缓存校验 → 向量化 → BM25 索引构建 → 写入 Milvus。
-
 ### 4. 启动服务
 bash
 ### 以实际 Docker / 启动脚本为准
 docker compose up -d
 
+### 3.数据采集
+#### 数据采集：GitHub 仓库与文章爬取
+src/data_crawling 是文档进入 MongoDB 的入口。
+它被部署为一个 AWS Lambda 函数，根据传入的链接自动分派到对应的爬虫，而不是一个常驻的扫描进程。
+
+- 调度逻辑
+入口在 main.py 的 handler(event, context)，事件体需要提供 user 和 link 两个字段。CrawlerDispatcher 按链接类型注册爬虫，当前注册情况是：
+
+github → GithubCrawler：处理 GitHub 仓库链接，对应你描述的“git clone 远程仓库”。
+
+medium → CustomArticleCrawler：处理 Medium 文章链接。
+
+linkedin 的注册在代码中被注释，当前未启用。
+
+crawlers/ 目录下另有 parsers.py，负责 PDF 和 DOCX 的文本提取。采集范围不限于仓库和网页文章，本地或远程的 PDF / DOCX 文档也具备解析能力。
+
+- 运行方式
+由于入口是 Lambda 的 handler，本地调试通过 Docker 模拟 Lambda 调用。Makefile 提供了对应的 target（见下一节）。也可以直接向 handler 传入事件体运行，main.py 末尾自带了一个 GitHub 仓库的示例事件。
+
+- Makefile 功能说明
+Makefile 从 .env 读取变量并导出为环境变量，核心 target 覆盖三类操作。
+
+- 基础设施
+
+make local-start	构建并后台启动 docker-compose.yml 中的本地基础设施
+make local-stop	停止并移除容器
+
+- 数据采集
+
+make local-test-github	向本地 Lambda（Docker 模拟）发送一个 GitHub 仓库链接进行采集测试
+make local-ingest-data	读取 data/links.txt 中的每一行链接，逐条调用本地 Lambda 完成批量采集，每条之间 sleep 2 秒
+
+### 4. mongo中全量数据，构建向量库
+
+python scripts/build_vector_index.py
+
+该脚本会完成：文档读取 → 切块 → MD5 缓存校验 → 向量化 → BM25 索引构建 → 写入 Milvus。
 
 
 ### 5. 运行评估
