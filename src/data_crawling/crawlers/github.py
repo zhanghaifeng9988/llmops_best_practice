@@ -37,7 +37,7 @@ class GithubCrawler(BaseCrawler):
 
         try:
             repo_path = os.path.join(local_temp, repo_name)
-            subprocess.run(
+            subprocess.run(  #  创建子进程，是阻塞IO
                 ["git", "clone", "--depth", "1", link, repo_path],
                 check=True,
                 capture_output=True,
@@ -50,10 +50,11 @@ class GithubCrawler(BaseCrawler):
             for root, dirs, files in os.walk(repo_path):
                 dirs[:] = [d for d in dirs if d not in self._ignore_dirs]
                 dir = root.replace(repo_path, "").lstrip("/")
-                if dir.startswith(self._ignore):
+                if dir.startswith(self._ignore): # 判断字符串 dir 是否以 self._ignore 开头
                     continue
 
                 for file in files:
+                    # 过滤掉忽略的文件和二进制文件
                     if file.endswith(self._ignore) or file.lower().endswith(self._binary_suffixes):
                         continue
                     file_path = os.path.join(dir, file)
@@ -72,6 +73,7 @@ class GithubCrawler(BaseCrawler):
                             if src.strip():
                                 cells.append(f"[{cell.get('cell_type')}]\n{src}")
                         text = clean_text("\n\n".join(cells))
+                        # 新增docx和文本pdf的数据获取功能
                     elif lower.endswith((".docx", ".pdf")):
                         try:
                             text = extract_text(full_path)
@@ -87,7 +89,7 @@ class GithubCrawler(BaseCrawler):
                             continue
                         text = extract_text(full_path)
 
-                    if not text.strip():
+                    if not text.strip(): # 判断字符串 text 去掉首尾空白后是否为空
                         continue
                     # 管"老文件改内容"
                     # find 从 Mongo 查出老文档，from_mongo 把它还原成对象——带着原来的 id（那个 UUID）。这个 id 就是老文档在库里的身份证号。

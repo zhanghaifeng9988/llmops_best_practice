@@ -83,7 +83,7 @@ def main() -> None:
     schema.add_field("repo_name", DataType.VARCHAR, max_length=256)  # 溯源——这话出自哪个仓库哪个文件
     schema.add_field("file_path", DataType.VARCHAR, max_length=1024)
     schema.add_field("owner_id", DataType.VARCHAR, max_length=64)  # 将来如果多用户时，按人过滤（"只搜我的笔记"）
-    schema.add_field("entry_id", DataType.VARCHAR, max_length=64)
+    schema.add_field("entry_id", DataType.VARCHAR, max_length=64) # 溯源——这话出自哪个仓库哪个文件
     schema.add_field("sparse", DataType.SPARSE_FLOAT_VECTOR)  # BM25 关键字检索用，由 content 自动生成
     schema.add_function(Function( # BM25 关键字检索用，由 content 自动生成
         name="bm25",

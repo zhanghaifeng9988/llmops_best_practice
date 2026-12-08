@@ -66,7 +66,7 @@ def main() -> None:
             ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
             return
         ch.basic_ack(delivery_tag=method.delivery_tag)
-#  pika 库中 BlockingChannel 对象
+#  channel.basic_consume 是 pika 库中 BlockingChannel 对象
 # 用于告诉 RabbitMQ：“我要开始从这个队列消费消息了，每来一条消息，就调用我指定的那个回调函数”。
     channel.basic_consume(queue=settings.RABBITMQ_QUEUE_NAME, on_message_callback=callback)
     print("消费者就绪，等待消息... (Ctrl+C 退出)")

@@ -12,7 +12,7 @@ class RabbitMQConnection:
     """Singleton class to manage RabbitMQ connection."""
 
     _instance = None
-# 无论 RabbitMQConnection() 调多少次，拿到的都是同一个对象。
+# 所有地方调用 RabbitMQConnection()，拿到的都是同一个连接对象，而不是每次调用都新建一条 TCP 连接。
     def __new__(cls, *args, **kwargs) -> Self:
         if not cls._instance:
             cls._instance = super().__new__(cls, *args, **kwargs)

@@ -9,7 +9,7 @@
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from pymilvus import MilvusClient
+from pymilvus import AnnSearchRequest, RRFRanker,MilvusClient
 from sentence_transformers import SentenceTransformer
 from langfuse import observe
 from core.config import settings
@@ -43,13 +43,47 @@ class MilvusRetriever:
     def search(self, query: str, k: int = 5, owner_id: str | None = None) -> list:
         query_vector = self._encode(query)
         query_filter = f'owner_id == "{owner_id}"' if owner_id else ""
-        hits = self._client.search(
-            COLLECTION,
+
+        # 稠密召回请求：bge 向量，余弦相似度
+        dense_req = AnnSearchRequest(
             data=[query_vector],
-            limit=k, # 最多返回 k 个最相似的 chunk
-            filter=query_filter,
-            output_fields=["repo_name", "file_path", "content", "owner_id"],
+            anns_field="vector",
+            param={"metric_type": "COSINE"},
+            expr=query_filter,
+            limit=k,
         )
+        # 稀疏召回请求：BM25。sparse 字段由 BM25 function 驱动，
+        # 检索时直接喂原始字符串，Milvus 会走同一个 jieba 分词器
+        sparse_req = AnnSearchRequest(
+            data=[query],
+            anns_field="sparse",
+            param={"metric_type": "BM25"},
+            expr=query_filter,
+            limit=k,
+        )
+
+        # RRF 融合：把两路排序变成"倒数排名分"再相加，
+        # 对稠密/稀疏分值尺度差异天然免疫，不需要归一化
+        ranker = RRFRanker(60)
+
+        try:
+            hits = self._client.hybrid_search(
+                COLLECTION,
+                reqs=[dense_req, sparse_req],
+                ranker=ranker,
+                limit=k,
+                output_fields=["repo_name", "file_path", "content", "owner_id"],
+            )
+        except Exception:
+            # 兜底：hybrid_search 不可用（如 pymilvus 版本过低）时退化为纯稠密
+            logger.warning("hybrid_search 失败，退化为稠密检索", exc_info=True)
+            hits = self._client.search(
+                COLLECTION,
+                data=[query_vector],
+                limit=k,
+                filter=query_filter,
+                output_fields=["repo_name", "file_path", "content", "owner_id"],
+            )
         return hits[0]
 # ================= 对外接口（异步，供 FastAPI / LangChain 调用） =================
     @observe(name="retrieve_top_k")

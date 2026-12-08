@@ -113,27 +113,8 @@ services:
           condition: service_healthy
     restart: always
 
-  feature_pipeline:
-    image: "llm-twin-feature-pipeline"
-    container_name: llm-twin-feature-pipeline
-    build:
-      context: .
-      dockerfile: .docker/Dockerfile.feature_pipeline
-    environment:
-      BYTEWAX_PYTHON_FILE_PATH: "main:flow"
-      DEBUG: "false"
-      BYTEWAX_KEEP_CONTAINER_ALIVE: "true"
-    env_file:
-      - .env
-    depends_on:
-      mq:
-          condition: service_healthy
-      qdrant:
-          condition: service_started
-    restart: always
 
 volumes:
   mongo-replica-1-data:
   mongo-replica-2-data:
   mongo-replica-3-data:
-  qdrant-data:
